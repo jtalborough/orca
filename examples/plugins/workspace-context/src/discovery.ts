@@ -2,7 +2,7 @@ import { readdir, readFile, realpath, stat } from 'node:fs/promises'
 import { basename, isAbsolute, join, relative, sep } from 'node:path'
 import type { Launch, Source } from './protocol'
 
-function inside(root: string, path: string) {
+export function inside(root: string, path: string) {
   const part = relative(root, path)
   return !isAbsolute(part) && part !== '..' && !part.startsWith(`..${sep}`)
 }

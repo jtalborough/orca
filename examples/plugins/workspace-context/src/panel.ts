@@ -8,11 +8,12 @@ const form = document.querySelector<HTMLTemplateElement>('#edit-form')!
 const sections = document.querySelectorAll<HTMLButtonElement>('nav button')
 type Draft = { original: string; text: string; digest: string; saving: boolean; message: string }
 const drafts = new Map<string, Draft>()
-let workspaceId: string | null = null
+let workspaceKey: string | null = null
 let sources: Source[] = []
 let category = 'Instructions'
 let opened: { button: HTMLButtonElement; editor: HTMLElement } | null = null
 let scanGeneration = 0
+let contextGeneration = 0
 
 for (const name of launches) {
   agent.add(new Option(name, name))
@@ -26,39 +27,56 @@ function collapse() {
   if (!opened) {
     return
   }
-  opened.button.setAttribute('aria-expanded', 'false')
+  opened.button.removeAttribute('aria-expanded')
   opened.editor.hidden = true
   opened.editor.replaceChildren()
   opened = null
 }
 
-async function expand(file: Source, button: HTMLButtonElement, editor: HTMLElement) {
-  const close = opened?.button === button
-  collapse()
-  if (close || !workspaceId) {
+async function openFile(file: Source, button: HTMLButtonElement, editor: HTMLElement) {
+  if (button.hasAttribute('aria-busy')) {
     return
   }
+  const close = opened?.button === button
+  collapse()
+  if (close || !workspaceKey) {
+    return
+  }
+  notice.textContent = ''
   const row = { button, editor }
   opened = row
-  button.setAttribute('aria-expanded', 'true')
-  editor.hidden = false
-  editor.textContent = 'Opening…'
-  const selection: Selection = { workspaceId, entry: file.entry, target: file.target }
-  const key = JSON.stringify([workspaceId, file.target])
+  button.setAttribute('aria-busy', 'true')
+  const selection: Selection = { workspaceKey, entry: file.entry, target: file.target }
+  const key = JSON.stringify([workspaceKey, file.target])
   try {
     let draft = drafts.get(key)
     if (!draft) {
-      const { text, digest } = await orca.plugin.request('context.read', selection)
+      const result = await orca.plugin.request('context.open', selection)
       if (opened !== row) {
         return
       }
-      draft = { original: text, text, digest, saving: false, message: '' }
+      if (result.kind === 'tab') {
+        opened = null
+        return
+      }
+      draft = {
+        original: result.text,
+        text: result.text,
+        digest: result.digest,
+        saving: false,
+        message: ''
+      }
     }
+    button.setAttribute('aria-expanded', 'true')
+    editor.hidden = false
     showEditor(row.editor, file, selection, key, draft)
   } catch (error) {
     if (opened === row) {
-      editor.textContent = errorText(error)
+      opened = null
+      notice.textContent = errorText(error)
     }
+  } finally {
+    button.removeAttribute('aria-busy')
   }
 }
 
@@ -156,22 +174,22 @@ function listFiles() {
     const contents = document.importNode(rows.content, true)
     const button = contents.querySelector<HTMLButtonElement>('.file')!
     const editor = contents.querySelector<HTMLElement>('.editor')!
-    editor.dataset.key = JSON.stringify([workspaceId, file.target])
+    editor.dataset.key = JSON.stringify([workspaceKey, file.target])
     button.title = file.entry
     contents.querySelector('.name')!.textContent = file.name
     contents.querySelector('.scope')!.textContent =
       file.scope === 'User' ? 'All workspaces' : 'This workspace'
-    button.onclick = () => void expand(file, button, editor)
+    button.onclick = () => void openFile(file, button, editor)
     fragment.append(contents)
   }
   files.replaceChildren(fragment)
-  if (workspaceId) {
+  if (workspaceKey) {
     notice.textContent = seen.size ? '' : `No ${category.toLowerCase()} found for ${agent.value}.`
   }
 }
 
 async function scan() {
-  const id = workspaceId
+  const id = workspaceKey
   const generation = ++scanGeneration
   sources = []
   listFiles()
@@ -180,7 +198,7 @@ async function scan() {
     return
   }
   try {
-    const catalog = await orca.plugin.request('context.scan', { workspaceId: id })
+    const catalog = await orca.plugin.request('context.scan', { workspaceKey: id })
     if (generation !== scanGeneration) {
       return
     }
@@ -207,12 +225,23 @@ for (const tab of sections) {
 }
 agent.onchange = listFiles
 document.getElementById('refresh')!.onclick = () => void scan()
-orca.on('workspace.changed', ({ context }) => {
-  const id = context?.workspaceId ?? null
+orca.on('workspace.changed', async ({ context }) => {
+  const generation = ++contextGeneration
   document.getElementById('workspace')!.textContent = context?.displayName || 'Context'
-  if (id === workspaceId && (id || notice.textContent)) {
-    return
+  try {
+    const key = context ? await orca.plugin.request('context.current', {}) : null
+    if (generation !== contextGeneration || (key === workspaceKey && (key || notice.textContent))) {
+      return
+    }
+    workspaceKey = key
+    void scan()
+  } catch (error) {
+    if (generation === contextGeneration) {
+      workspaceKey = null
+      ++scanGeneration
+      sources = []
+      listFiles()
+      notice.textContent = errorText(error)
+    }
   }
-  workspaceId = id
-  void scan()
 })

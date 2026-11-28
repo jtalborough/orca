@@ -1,3 +1,4 @@
+import { createHash } from 'node:crypto'
 import { lstat, mkdtemp, readFile, realpath, rm, symlink, writeFile } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
@@ -8,17 +9,19 @@ test('a save through an instruction link preserves the link and rejects a stale 
   const root = await realpath(await mkdtemp(join(tmpdir(), 'context-save-')))
   const target = join(root, 'policy.md')
   const entry = join(root, 'AGENTS.md')
-  const location = { workspaceId: 'folder:example' }
+  const workspaceId = 'folder:example'
   try {
     await writeFile(target, 'Before\n')
     await symlink(target, entry, 'file')
     const host = mockHost({
-      capabilities: ['workspace:read'],
+      capabilities: ['workspace:read', 'workspace:write'],
       results: {
+        'workspace.readContext': { workspaceId, branch: '', displayName: 'Example', terminals: [] },
+        'editor.open': { opened: true },
         'workspace.list': {
           workspaces: [
             {
-              id: location.workspaceId,
+              id: workspaceId,
               kind: 'folder',
               name: 'Example',
               path: root,
@@ -32,14 +35,19 @@ test('a save through an instruction link preserves the link and rejects a stale 
     })
     const worker = await mountWorker(workerModule, { host })
     try {
-      const source = { ...location, entry, target }
-      const draft = await worker.request('context.read', source)
-      assert.equal(draft.text, 'Before\n')
-      await worker.request('context.save', { ...source, digest: draft.digest, text: 'After\n' })
+      const workspaceKey = await worker.request('context.current', {})
+      assert.ok(workspaceKey)
+      const source = { workspaceKey, entry, target }
+      assert.deepEqual(await worker.request('context.open', source), { kind: 'tab' })
+      assert.deepEqual(host.callsOf('editor.open'), [
+        { workspaceId: 'folder:example', path: 'policy.md' }
+      ])
+      const digest = createHash('sha256').update('Before\n').digest('hex')
+      await worker.request('context.save', { ...source, digest, text: 'After\n' })
       assert.ok((await lstat(entry)).isSymbolicLink())
       assert.equal(await readFile(target, 'utf8'), 'After\n')
       await assert.rejects(
-        worker.request('context.save', { ...source, digest: draft.digest, text: 'Stale' }),
+        worker.request('context.save', { ...source, digest, text: 'Stale' }),
         /changed on disk/
       )
       assert.equal(await readFile(target, 'utf8'), 'After\n')

@@ -8,7 +8,7 @@ test('a save through an instruction link preserves the link and rejects a stale 
   const root = await realpath(await mkdtemp(join(tmpdir(), 'context-save-')))
   const target = join(root, 'policy.md')
   const entry = join(root, 'AGENTS.md')
-  const location = { workspaceId: 'folder:example', folder: '.' }
+  const location = { workspaceId: 'folder:example' }
   try {
     await writeFile(target, 'Before\n')
     await symlink(target, entry, 'file')

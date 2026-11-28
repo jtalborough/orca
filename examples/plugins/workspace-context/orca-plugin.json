@@ -16,17 +16,13 @@
         "id": "context",
         "title": "Context",
         "icon": "layers",
-        "entry": "src/panel.tsx",
-        "ui": "components"
+        "entry": "panel.html"
       }
     ]
   },
   "capabilities": [
     {
       "kind": "workspace:read"
-    },
-    {
-      "kind": "workspace:write"
     }
   ]
 }

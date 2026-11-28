@@ -16,16 +16,15 @@ export type Source = {
   reason: string
   launches: Launch[]
 }
-export type Location = { workspaceId: string; folder: string }
+export type Location = { workspaceId: string }
 export type Selection = Location & { entry: string; target: string }
-export type Catalog = { name: string; folder: string; sources: Source[] }
-export type Preview = { text: string; native: boolean; digest: string }
+export type Catalog = { sources: Source[] }
+export type Preview = { text: string; digest: string }
 declare module 'orca' {
   // oxlint-disable-next-line typescript/consistent-type-definitions -- plugin request declaration merging
   interface PluginRequests {
     'context.scan': { input: Location; output: Catalog }
     'context.read': { input: Selection; output: Preview }
-    'context.open': { input: Selection; output: { opened: true } }
     'context.save': { input: Selection & { digest: string; text: string }; output: Preview }
   }
 }

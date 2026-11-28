@@ -2,9 +2,9 @@ import { createHash, randomUUID } from 'node:crypto'
 import { constants } from 'node:fs'
 import { access, open, realpath, rename, rm, stat } from 'node:fs/promises'
 import { homedir } from 'node:os'
-import { dirname, join, relative } from 'node:path'
+import { dirname, join } from 'node:path'
 import type { OrcaWorkerApi } from 'orca/worker'
-import { discover, inside } from './discovery'
+import { discover } from './discovery'
 import type { Location, Selection } from './protocol'
 
 const maxBytes = 128 * 1024
@@ -42,11 +42,7 @@ export default function activate(orca: OrcaWorkerApi) {
     ) {
       throw new Error('Select a local workspace to inspect its files.')
     }
-    return {
-      name: ws.name,
-      root: await realpath(ws.path),
-      ...(await discover(ws.path, input.folder, homedir()))
-    }
+    return discover(ws.path, homedir())
   }
   async function select(input: Selection) {
     const catalog = await scan(input)
@@ -54,32 +50,19 @@ export default function activate(orca: OrcaWorkerApi) {
     if (!file) {
       throw new Error('This source moved. Refresh the panel before continuing.')
     }
-    return { root: catalog.root, target: file.target }
+    return file.target
   }
-  orca.panels.handle('context.scan', async (input) => {
-    const { name, folder, sources } = await scan(input)
-    return { name, folder, sources }
-  })
+  orca.panels.handle('context.scan', scan)
   orca.panels.handle('context.read', async (input) => {
-    const { root, target } = await select(input)
+    const target = await select(input)
     const { text, digest } = await readDocument(target)
-    return { text, digest, native: inside(root, target) }
-  })
-  orca.panels.handle('context.open', async (input) => {
-    const { root, target } = await select(input)
-    if (!inside(root, target)) {
-      throw new Error('This source belongs outside the selected workspace. Use Edit here.')
-    }
-    return orca.host.call('editor.open', {
-      workspaceId: input.workspaceId,
-      path: relative(root, target)
-    })
+    return { text, digest }
   })
   orca.panels.handle('context.save', async (input) => {
     if (typeof input.text !== 'string' || Buffer.byteLength(input.text) > maxBytes) {
       throw new Error('Edits must fit within 128 KiB.')
     }
-    const { root, target } = await select(input)
+    const target = await select(input)
     if (saving.has(target)) {
       throw new Error('Another save is in progress.')
     }
@@ -111,8 +94,7 @@ export default function activate(orca: OrcaWorkerApi) {
       await rename(temp, target)
       return {
         text: input.text,
-        digest: createHash('sha256').update(input.text).digest('hex'),
-        native: inside(root, target)
+        digest: createHash('sha256').update(input.text).digest('hex')
       }
     } finally {
       saving.delete(target)

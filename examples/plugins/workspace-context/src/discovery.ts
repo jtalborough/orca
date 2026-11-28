@@ -1,8 +1,8 @@
 import { readdir, readFile, realpath, stat } from 'node:fs/promises'
-import { basename, dirname, isAbsolute, join, relative, resolve, sep } from 'node:path'
+import { basename, isAbsolute, join, relative, sep } from 'node:path'
 import type { Launch, Source } from './protocol'
 
-export function inside(root: string, path: string) {
+function inside(root: string, path: string) {
   const part = relative(root, path)
   return !isAbsolute(part) && part !== '..' && !part.startsWith(`..${sep}`)
 }
@@ -46,16 +46,8 @@ const gemini: Launch[] = ['Gemini CLI']
 const grok: Launch[] = ['Grok Build']
 const hermes: Launch[] = ['Hermes']
 
-export async function discover(workspace: string, subfolder: string, home: string) {
+export async function discover(workspace: string, home: string) {
   const root = await realpath(workspace)
-  const folder = await realpath(resolve(root, subfolder || '.'))
-  if (!inside(root, folder) || !(await stat(folder)).isDirectory()) {
-    throw new Error('Choose a folder inside this workspace.')
-  }
-  const folders = [folder]
-  while (folders[0] !== root) {
-    folders.unshift(dirname(folders[0]))
-  }
   const sources = new Map<string, Source>()
   const trusted = new Set<string>()
 
@@ -163,37 +155,27 @@ export async function discover(workspace: string, subfolder: string, home: strin
       }
     }
   }
-  let hermesProject = false
-  for (let i = folders.length - 1; i >= 0; i--) {
-    const dir = folders[i]
-    if (
-      (await add(dir, '.hermes.md', hermes, 'Project', 'Hermes project instructions')) ||
-      (await add(dir, 'HERMES.md', hermes, 'Project', 'Hermes project instructions'))
-    ) {
-      hermesProject = true
-      break
-    }
+  const hermesProject =
+    (await add(root, '.hermes.md', hermes, 'Project', 'Hermes project instructions')) ||
+    (await add(root, 'HERMES.md', hermes, 'Project', 'Hermes project instructions'))
+  const owners = hermesProject ? codex : [...codex, ...hermes]
+  if (
+    !(await add(root, 'AGENTS.override.md', owners, 'Project', 'Directory instruction override'))
+  ) {
+    await add(root, 'AGENTS.md', owners, 'Project', 'Workspace instruction file')
   }
-  for (const dir of folders) {
-    const owners = hermesProject ? codex : [...codex, ...hermes]
-    if (
-      !(await add(dir, 'AGENTS.override.md', owners, 'Project', 'Directory instruction override'))
-    ) {
-      await add(dir, 'AGENTS.md', owners, 'Project', 'Workspace instruction file')
-    }
-    await add(dir, 'AGENTS.md', [...claude, ...grok], 'Project', 'Workspace instruction file')
-    for (const name of geminiNames) {
-      await add(dir, name, gemini, 'Project', 'Configured Gemini instruction filename')
-    }
-    for (const name of ['CLAUDE.md', '.claude/CLAUDE.md', 'CLAUDE.local.md']) {
-      await add(dir, name, [...claude, ...grok], 'Project', 'Claude-compatible project file')
-    }
-    await rules(join(dir, '.claude', 'rules'), [...claude, ...grok], 'Project')
-    await skills(join(dir, '.agents', 'skills'), [...shared, ...hermes], 'Project')
-    await skills(join(dir, '.claude', 'skills'), [...claude, ...grok], 'Project')
-    await skills(join(dir, '.gemini', 'skills'), gemini, 'Project')
-    await skills(join(dir, '.grok', 'skills'), grok, 'Project')
-    await skills(join(dir, '.hermes', 'skills'), hermes, 'Project')
+  await add(root, 'AGENTS.md', [...claude, ...grok], 'Project', 'Workspace instruction file')
+  for (const name of geminiNames) {
+    await add(root, name, gemini, 'Project', 'Configured Gemini instruction filename')
   }
-  return { folder, sources: [...sources.values()] }
+  for (const name of ['CLAUDE.md', '.claude/CLAUDE.md', 'CLAUDE.local.md']) {
+    await add(root, name, [...claude, ...grok], 'Project', 'Claude-compatible project file')
+  }
+  await rules(join(root, '.claude', 'rules'), [...claude, ...grok], 'Project')
+  await skills(join(root, '.agents', 'skills'), [...shared, ...hermes], 'Project')
+  await skills(join(root, '.claude', 'skills'), [...claude, ...grok], 'Project')
+  await skills(join(root, '.gemini', 'skills'), gemini, 'Project')
+  await skills(join(root, '.grok', 'skills'), grok, 'Project')
+  await skills(join(root, '.hermes', 'skills'), hermes, 'Project')
+  return { sources: [...sources.values()] }
 }

@@ -5,7 +5,7 @@
   "version": "0.1.0",
   "description": "Inspect instruction files and skills for the selected local workspace and edit their source.",
   "engines": {
-    "orca": ">=1.4.248"
+    "orca": ">=1.4.259"
   },
   "execution": "trusted-worker",
   "pluginApi": 1,

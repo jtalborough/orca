@@ -41,7 +41,9 @@ For a handoff that continues work from the current workspace, create a child wor
 ORCA worktree create --name <task-name> --parent-worktree active --agent codex --prompt "<task brief>" --json
 ```
 
-From outside the parent workspace, pass its `address.worktree` from `worktree show` or `worktree ps` to `--parent-worktree`. If the parent is in another environment, also pass its `address.environment` to `--parent-environment`. If the child belongs to another project, pass its `--repo` or `--project`. Verify the saved parent with `worktree show --worktree <child-selector> --json`.
+For another parent, run `ORCA worktree ps --environment <parent-environment> --json`. Pass its `address.worktree` to `--parent-worktree`. If the child runs in a different environment, also pass the parent’s `address.environment` to `--parent-environment`. Select a different project for the child with `--repo` or `--project`.
+
+Verify the saved parent in `result.worktree.parent` from `ORCA worktree show --environment <child-environment> --worktree '<child-selector>' --json`. Use `local` for this computer. For a parent in another Orca installation, check `installationId`, `workspaceKey` and `instanceId` in `result.worktree.crossStoreLineage.parent`. If Orca cannot identify the parent’s environment, `result.worktree.parent` keeps the `selector`, sets `state` to `"unknown-environment"` and returns `null` for `environment` and `address`.
 
 For an independent handoff that should appear at the top level, use `--no-parent`:
 
